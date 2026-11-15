@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, supabaseSignup } from '@/integrations/supabase/client';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,7 @@ export default function AdminEmployees() {
   const [salarioMensal, setSalarioMensal] = useState('');
   const [valorExtra, setValorExtra] = useState('');
   const [usuario, setUsuario] = useState('');
+  const [senha, setSenha] = useState('');
   const qc = useQueryClient();
 
   const { data: funcionarios = [] } = useQuery({
@@ -39,29 +40,32 @@ export default function AdminEmployees() {
   const resetForm = () => {
     setEditingId(null);
     setNome(''); setEmail(''); setCpf(''); setTelefone(''); setFuncao('Vigilante'); setDadosPagamento('');
-    setValorDiaria(''); setSalarioMensal(''); setValorExtra(''); setUsuario('');
+    setValorDiaria(''); setSalarioMensal(''); setValorExtra(''); setUsuario(''); setSenha('');
   };
 
   const createMutation = useMutation({
     mutationFn: async () => {
       if (email) {
-        const { data: authData, error: authError } = await supabase.auth.signUp({
+        if (senha.length < 6) throw new Error('A senha inicial precisa ter pelo menos 6 caracteres');
+        // Cliente isolado: não derruba a sessão do admin ao criar a conta
+        const { data: authData, error: authError } = await supabaseSignup.auth.signUp({
           email,
-          password: '123456',
+          password: senha,
           options: { data: { nome } },
         });
         if (authError) throw authError;
-        if (authData.user) {
-          await supabase.from('profiles').update({
-            cpf, telefone, funcao, dados_pagamento: dadosPagamento || null,
-            valor_diaria: Number(valorDiaria) || 0,
-            salario_mensal: Number(salarioMensal) || 0,
-            valor_extra: Number(valorExtra) || 0,
-            usuario: usuario || null,
-            email: email || null,
-          }).eq('id', authData.user.id);
-          await supabase.from('user_roles').insert({ user_id: authData.user.id, role: 'funcionario' });
-        }
+        if (!authData.user) throw new Error('Não foi possível criar a conta de acesso');
+        const { error: profileError } = await supabase.from('profiles').update({
+          cpf: cpf || null, telefone: telefone || null, funcao, dados_pagamento: dadosPagamento || null,
+          valor_diaria: Number(valorDiaria) || 0,
+          salario_mensal: Number(salarioMensal) || 0,
+          valor_extra: Number(valorExtra) || 0,
+          usuario: usuario.trim() || null,
+          email,
+        }).eq('id', authData.user.id);
+        if (profileError) throw profileError;
+        const { error: roleError } = await supabase.from('user_roles').insert({ user_id: authData.user.id, role: 'funcionario' });
+        if (roleError) throw roleError;
       } else {
         // Create profile without auth account
         const { error } = await supabase.from('profiles').insert({
@@ -70,7 +74,7 @@ export default function AdminEmployees() {
           valor_diaria: Number(valorDiaria) || 0,
           salario_mensal: Number(salarioMensal) || 0,
           valor_extra: Number(valorExtra) || 0,
-          usuario: usuario || null,
+          usuario: usuario.trim() || null,
           email: email || null,
         });
         if (error) throw error;
@@ -92,7 +96,7 @@ export default function AdminEmployees() {
         valor_diaria: Number(valorDiaria) || 0,
         salario_mensal: Number(salarioMensal) || 0,
         valor_extra: Number(valorExtra) || 0,
-        usuario: usuario || null,
+        usuario: usuario.trim() || null,
       }).eq('id', editingId);
       if (error) throw error;
     },
@@ -147,13 +151,18 @@ export default function AdminEmployees() {
           <DialogTrigger asChild>
             <Button className="gap-2 h-11" onClick={() => resetForm()}><Plus size={18} /> Novo funcionário</Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>{editingId ? 'Editar Funcionário' : 'Novo Funcionário'}</DialogTitle></DialogHeader>
             <form className="space-y-3" onSubmit={e => { e.preventDefault(); editingId ? updateMutation.mutate() : createMutation.mutate(); }}>
               <Input placeholder="Nome completo" value={nome} onChange={e => setNome(e.target.value)} className="h-11" required />
               <Input placeholder="Usuário (login)" value={usuario} onChange={e => setUsuario(e.target.value)} className="h-11" />
               {!editingId && (
-                <Input placeholder="E-mail (opcional)" type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-11" />
+                <>
+                  <Input placeholder="E-mail (necessário para ter acesso ao app)" type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-11" />
+                  {email && (
+                    <Input placeholder="Senha inicial (mín. 6 caracteres)" type="text" autoComplete="off" minLength={6} required value={senha} onChange={e => setSenha(e.target.value)} className="h-11" />
+                  )}
+                </>
               )}
               <Input placeholder="CPF" value={cpf} onChange={e => setCpf(e.target.value)} className="h-11" />
               <Input placeholder="Telefone" value={telefone} onChange={e => setTelefone(e.target.value)} className="h-11" />

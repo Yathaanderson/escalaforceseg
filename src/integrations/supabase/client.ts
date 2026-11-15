@@ -15,3 +15,16 @@ export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABL
     autoRefreshToken: true,
   }
 });
+
+/**
+ * Cliente sem sessão persistida, usado apenas para o admin criar contas de funcionários.
+ * Com o cliente principal, auth.signUp() trocaria a sessão do admin pela do novo usuário.
+ */
+export const supabaseSignup = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+    detectSessionInUrl: false,
+    storageKey: 'sb-signup-only',
+  }
+});

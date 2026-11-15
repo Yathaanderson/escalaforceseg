@@ -4,13 +4,13 @@ import { supabase } from '@/integrations/supabase/client';
 import { MapPin, Clock, CheckCircle2, LogIn, LogOut, ChevronRight, Megaphone } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { formatDate, formatDateLong, formatTime, statusLabels, statusColors } from '@/lib/formatters';
+import { formatDate, formatDateLong, formatTime, statusLabels, statusColors, todayISO } from '@/lib/formatters';
 import { toast } from 'sonner';
 
 export default function EmployeeDashboard() {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
 
   const { data: escalaHoje } = useQuery({
     queryKey: ['escala-hoje', user?.id, today],
@@ -20,6 +20,8 @@ export default function EmployeeDashboard() {
         .select('*, postos(nome_cliente, endereco), turnos(nome, hora_inicio, hora_fim)')
         .eq('funcionario_id', user!.id)
         .eq('data', today)
+        .order('created_at')
+        .limit(1)
         .maybeSingle();
       return data;
     },

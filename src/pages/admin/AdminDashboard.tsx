@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { Users, MapPin, CalendarDays, FileText, AlertTriangle, TrendingUp, UserX, Shield, Clock, CheckCircle2, XCircle, ArrowRight } from 'lucide-react';
-import { formatTime, statusLabels, statusColors } from '@/lib/formatters';
+import { formatTime, statusLabels, statusColors, todayISO } from '@/lib/formatters';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Link } from 'react-router-dom';
@@ -12,7 +12,7 @@ function formatBRL(value: number) {
 }
 
 export default function AdminDashboard() {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
   const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
   const monthEnd = format(endOfMonth(new Date()), 'yyyy-MM-dd');
   const mesAtual = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
@@ -147,7 +147,7 @@ export default function AdminDashboard() {
       </div>
 
       {/* Quick Financial Summary */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-card rounded-xl p-4 border border-border shadow-sm">
           <div className="flex items-center gap-2 mb-2">
             <TrendingUp size={16} className="text-primary" />

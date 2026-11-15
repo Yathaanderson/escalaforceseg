@@ -3,7 +3,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useParams, Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Users, CalendarDays, MapPin, Clock, AlertTriangle, DollarSign, ArrowLeft, CheckCircle2, XCircle, Shield, TrendingUp, UserCheck } from 'lucide-react';
-import { formatTime, statusLabels, statusColors, formatDate } from '@/lib/formatters';
+import { formatTime, statusLabels, statusColors, formatDate, todayISO } from '@/lib/formatters';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 
@@ -13,7 +13,7 @@ function formatBRL(value: number) {
 
 export default function AdminPostoDashboard() {
   const { postoId } = useParams<{ postoId: string }>();
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
   const monthStart = format(startOfMonth(new Date()), 'yyyy-MM-dd');
   const monthEnd = format(endOfMonth(new Date()), 'yyyy-MM-dd');
   const mesAtual = new Date().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
@@ -56,7 +56,7 @@ export default function AdminPostoDashboard() {
   });
 
   const { data: checkinsHoje = [] } = useQuery({
-    queryKey: ['checkins-posto-hoje', postoId],
+    queryKey: ['checkins-posto-hoje', postoId, escalasHoje.length],
     queryFn: async () => {
       const escalaIds = escalasHoje.map((e: any) => e.id);
       if (escalaIds.length === 0) return [];
@@ -67,6 +67,21 @@ export default function AdminPostoDashboard() {
       return data || [];
     },
     enabled: escalasHoje.length > 0,
+  });
+
+  // Custo estimado: diária dos funcionários * dias trabalhados neste posto
+  const { data: funcionariosDetalhe = [] } = useQuery({
+    queryKey: ['funcionarios-posto-detalhe', postoId, escalasMes.length],
+    queryFn: async () => {
+      const funcIds = [...new Set(escalasMes.map((e: any) => e.funcionario_id))];
+      if (funcIds.length === 0) return [];
+      const { data } = await supabase
+        .from('profiles')
+        .select('id, nome, valor_diaria, funcao')
+        .in('id', funcIds);
+      return data || [];
+    },
+    enabled: escalasMes.length > 0,
   });
 
   if (!posto) {
@@ -108,21 +123,6 @@ export default function AdminPostoDashboard() {
   // Receita do posto
   const receitaMensal = Number(posto.valor_mensal) || 0;
 
-  // Custo estimado: diária dos funcionários * dias trabalhados neste posto
-  const { data: funcionariosDetalhe = [] } = useQuery({
-    queryKey: ['funcionarios-posto-detalhe', postoId],
-    queryFn: async () => {
-      const funcIds = [...new Set(escalasMes.map((e: any) => e.funcionario_id))];
-      if (funcIds.length === 0) return [];
-      const { data } = await supabase
-        .from('profiles')
-        .select('id, nome, valor_diaria, funcao')
-        .in('id', funcIds);
-      return data || [];
-    },
-    enabled: escalasMes.length > 0,
-  });
-
   // Calculate custo: diária * numero de escalas por funcionario neste posto
   const custoEstimado = funcionariosDetalhe.reduce((sum, f) => {
     const diasNoPosto = escalasMes.filter((e: any) => e.funcionario_id === f.id).length;
@@ -134,15 +134,15 @@ export default function AdminPostoDashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-start gap-4">
+      <div className="flex flex-wrap items-start gap-4">
         <Link to="/admin">
           <Button variant="outline" size="icon" className="mt-1">
             <ArrowLeft size={18} />
           </Button>
         </Link>
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <MapPin size={22} className="text-primary" />
+            <MapPin size={22} className="text-primary shrink-0" />
             <h1 className="text-xl font-bold text-foreground">{posto.nome_cliente}</h1>
           </div>
           <p className="text-sm text-muted-foreground mt-1">{posto.endereco}</p>
@@ -152,7 +152,7 @@ export default function AdminPostoDashboard() {
             </span>
           )}
         </div>
-        <div className="text-right">
+        <div className="w-full sm:w-auto sm:text-right">
           <p className="text-lg font-bold text-foreground">{formatBRL(receitaMensal)}<span className="text-sm font-normal text-muted-foreground">/mês</span></p>
           <p className="text-xs text-muted-foreground">Pgto dia {posto.dia_pagamento || 1}</p>
         </div>
@@ -191,7 +191,7 @@ export default function AdminPostoDashboard() {
       </div>
 
       {/* Financeiro do posto */}
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-card rounded-xl p-4 border border-border shadow-sm">
           <div className="flex items-center gap-2 mb-2">
             <DollarSign size={16} className="text-success" />

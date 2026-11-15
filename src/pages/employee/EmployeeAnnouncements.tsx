@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { todayISO } from '@/lib/formatters';
 import { Megaphone, CalendarDays } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 export default function EmployeeAnnouncements() {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
 
   const { data: avisos = [] } = useQuery({
     queryKey: ['avisos-ativos'],

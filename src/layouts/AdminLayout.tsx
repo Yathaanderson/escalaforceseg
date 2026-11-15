@@ -45,7 +45,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         </div>
 
-        <nav className="flex-1 py-4 px-3 space-y-1">
+        <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {navItems.map(item => {
             const active = location.pathname === item.to;
             return (
@@ -79,13 +79,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       {/* Main */}
-      <div className="flex-1 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         <header className="bg-card border-b border-border px-4 py-3 flex items-center gap-3 lg:px-6">
-          <button onClick={() => setSidebarOpen(true)} className="lg:hidden p-1.5 rounded-lg hover:bg-muted">
+          <button onClick={() => setSidebarOpen(true)} aria-label="Abrir menu" className="lg:hidden p-1.5 rounded-lg hover:bg-muted">
             <Menu size={24} />
           </button>
           <h2 className="font-semibold text-foreground">
-            {navItems.find(n => location.pathname.startsWith(n.to))?.label || 'Admin'}
+            {location.pathname.startsWith('/admin/posto/')
+              ? 'Posto'
+              : navItems.find(n => n.to === location.pathname)?.label || 'Admin'}
           </h2>
         </header>
         <main className="flex-1 p-4 lg:p-6 overflow-auto">

@@ -7,9 +7,6 @@ import { FileDown, FileSpreadsheet, Printer, CalendarDays, Users, MapPin, Dollar
 import { formatTime, statusLabels } from '@/lib/formatters';
 import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import * as XLSX from 'xlsx';
 
 function formatBRL(value: number) {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -175,7 +172,8 @@ export default function AdminRelatorios() {
   // EXPORT: PDF
   // =============================================
 
-  const exportPDF = () => {
+  const exportPDF = async () => {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
     const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
     const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -264,7 +262,8 @@ export default function AdminRelatorios() {
   // EXPORT: EXCEL
   // =============================================
 
-  const exportExcel = () => {
+  const exportExcel = async () => {
+    const XLSX = await import('xlsx');
     const wb = XLSX.utils.book_new();
 
     if (reportType === 'folha') {
@@ -594,7 +593,7 @@ export default function AdminRelatorios() {
           {/* FINANCEIRO */}
           {reportType === 'financeiro' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-success/10 rounded-lg p-4 text-center">
                   <p className="text-xs text-muted-foreground">Receita</p>
                   <p className="text-xl font-bold text-success">{formatBRL(financeiroData.receitaTotal)}</p>

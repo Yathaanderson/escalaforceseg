@@ -1,9 +1,31 @@
 import { useState } from 'react';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, CONNECTION_ERROR } from '@/contexts/AuthContext';
 import { Shield, LogIn, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
+
+/**
+ * Resolve o e-mail a partir do nome de usuário.
+ * Usa a função segura get_login_email (não expõe a tabela profiles); se ela ainda não
+ * existir no banco, cai para a consulta direta antiga. Lança erro em falha de conexão.
+ */
+async function lookupEmail(usuario: string): Promise<string | null> {
+  if (usuario.includes('@')) return usuario; // permite entrar direto com o e-mail
+
+  const rpc = await supabase.rpc('get_login_email', { _usuario: usuario });
+  if (!rpc.error) return rpc.data || null;
+  const rpcMissing = rpc.error.code === 'PGRST202' || rpc.error.code === '42883';
+  if (!rpcMissing) throw rpc.error;
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('email')
+    .eq('usuario', usuario)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.email || null;
+}
 
 export default function LoginPage() {
   const [usuario, setUsuario] = useState('');
@@ -19,23 +41,15 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      // Lookup email by usuario
-      const { data: profile, error: lookupError } = await supabase
-        .from('profiles')
-        .select('email')
-        .eq('usuario', usuario.trim())
-        .single();
-
-      if (lookupError || !profile?.email) {
+      const email = await lookupEmail(usuario.trim());
+      if (!email) {
         setError('Usuário ou senha incorretos');
-        setLoading(false);
-        return;
+      } else {
+        const err = await login(email, password);
+        if (err) setError(err);
       }
-
-      const err = await login(profile.email, password);
-      if (err) setError('Usuário ou senha incorretos');
     } catch {
-      setError('Usuário ou senha incorretos');
+      setError(CONNECTION_ERROR);
     }
     setLoading(false);
   };
@@ -53,9 +67,14 @@ export default function LoginPage() {
 
         <form onSubmit={handleSubmit} className="bg-card rounded-2xl p-6 shadow-xl space-y-4">
           <div>
-            <label className="block text-sm font-semibold text-foreground mb-1.5">Usuário</label>
+            <label htmlFor="usuario" className="block text-sm font-semibold text-foreground mb-1.5">Usuário</label>
             <Input
+              id="usuario"
               type="text"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={usuario}
               onChange={e => setUsuario(e.target.value)}
               placeholder="seu.usuario"
@@ -64,9 +83,11 @@ export default function LoginPage() {
             />
           </div>
           <div>
-            <label className="block text-sm font-semibold text-foreground mb-1.5">Senha</label>
+            <label htmlFor="senha" className="block text-sm font-semibold text-foreground mb-1.5">Senha</label>
             <div className="relative">
               <Input
+                id="senha"
+                autoComplete="current-password"
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={e => setPassword(e.target.value)}
@@ -78,7 +99,7 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                tabIndex={-1}
+                aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
               >
                 {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
               </button>
@@ -86,7 +107,7 @@ export default function LoginPage() {
           </div>
 
           {error && (
-            <p className="text-destructive text-sm font-medium text-center">{error}</p>
+            <p role="alert" className="text-destructive text-sm font-medium text-center">{error}</p>
           )}
 
           <Button type="submit" className="w-full h-12 text-base font-semibold gap-2" disabled={loading}>
