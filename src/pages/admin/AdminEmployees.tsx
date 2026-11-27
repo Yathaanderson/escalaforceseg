@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase, supabaseSignup } from '@/integrations/supabase/client';
+import { supabase } from '@/integrations/supabase/client';
+import { chamarAdminUsuarios } from '@/lib/adminUsuarios';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -26,6 +27,7 @@ export default function AdminEmployees() {
   const [valorExtra, setValorExtra] = useState('');
   const [usuario, setUsuario] = useState('');
   const [senha, setSenha] = useState('');
+  const [editingTemAcesso, setEditingTemAcesso] = useState(false);
   const qc = useQueryClient();
 
   const { data: funcionarios = [] } = useQuery({
@@ -39,73 +41,61 @@ export default function AdminEmployees() {
 
   const resetForm = () => {
     setEditingId(null);
+    setEditingTemAcesso(false);
     setNome(''); setEmail(''); setCpf(''); setTelefone(''); setFuncao('Vigilante'); setDadosPagamento('');
     setValorDiaria(''); setSalarioMensal(''); setValorExtra(''); setUsuario(''); setSenha('');
   };
 
+  const dadosPerfil = () => ({
+    cpf: cpf || null, telefone: telefone || null, funcao, dados_pagamento: dadosPagamento || null,
+    valor_diaria: Number(valorDiaria) || 0,
+    salario_mensal: Number(salarioMensal) || 0,
+    valor_extra: Number(valorExtra) || 0,
+  });
+
   const createMutation = useMutation({
     mutationFn: async () => {
-      if (email) {
-        if (senha.length < 6) throw new Error('A senha inicial precisa ter pelo menos 6 caracteres');
-        // Cliente isolado: não derruba a sessão do admin ao criar a conta
-        const { data: authData, error: authError } = await supabaseSignup.auth.signUp({
-          email,
-          password: senha,
-          options: { data: { nome } },
+      if (senha) {
+        // Com acesso ao app: conta criada no servidor, já confirmada
+        if (!usuario.trim()) throw new Error('Informe o usuário de login para dar acesso ao app');
+        await chamarAdminUsuarios({
+          action: 'criar', nome, usuario: usuario.trim(), senha, email: email.trim() || undefined, perfil: dadosPerfil(),
         });
-        if (authError) throw authError;
-        if (!authData.user) throw new Error('Não foi possível criar a conta de acesso');
-        const { error: profileError } = await supabase.from('profiles').update({
-          cpf: cpf || null, telefone: telefone || null, funcao, dados_pagamento: dadosPagamento || null,
-          valor_diaria: Number(valorDiaria) || 0,
-          salario_mensal: Number(salarioMensal) || 0,
-          valor_extra: Number(valorExtra) || 0,
-          usuario: usuario.trim() || null,
-          email,
-        }).eq('id', authData.user.id);
-        if (profileError) throw profileError;
-        const { error: roleError } = await supabase.from('user_roles').insert({ user_id: authData.user.id, role: 'funcionario' });
-        if (roleError) throw roleError;
       } else {
-        // Create profile without auth account
+        // Sem acesso ao app: só o cadastro (para escala e folha)
         const { error } = await supabase.from('profiles').insert({
-          id: crypto.randomUUID(),
-          nome, cpf: cpf || null, telefone: telefone || null, funcao, dados_pagamento: dadosPagamento || null,
-          valor_diaria: Number(valorDiaria) || 0,
-          salario_mensal: Number(salarioMensal) || 0,
-          valor_extra: Number(valorExtra) || 0,
-          usuario: usuario.trim() || null,
-          email: email || null,
+          id: crypto.randomUUID(), nome, ...dadosPerfil(), usuario: null, email: null,
         });
         if (error) throw error;
       }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['profiles'] });
+      toast.success(senha ? `Funcionário criado. Login: ${usuario.trim().toLowerCase()}` : 'Funcionário cadastrado (sem acesso ao app)');
       setDialogOpen(false); resetForm();
-      toast.success('Funcionário criado com sucesso');
     },
-    onError: (err: any) => toast.error(err.message),
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!editingId) return;
       const { error } = await supabase.from('profiles').update({
-        nome, cpf, telefone, funcao, dados_pagamento: dadosPagamento || null,
-        valor_diaria: Number(valorDiaria) || 0,
-        salario_mensal: Number(salarioMensal) || 0,
-        valor_extra: Number(valorExtra) || 0,
-        usuario: usuario.trim() || null,
+        nome, ...dadosPerfil(),
+        ...(editingTemAcesso ? { usuario: usuario.trim().toLowerCase() || null } : {}),
       }).eq('id', editingId);
       if (error) throw error;
+      if (senha) await chamarAdminUsuarios({ action: 'redefinir_senha', user_id: editingId, senha });
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['profiles'] });
+      toast.success(senha ? 'Funcionário atualizado e senha redefinida' : 'Funcionário atualizado');
       setDialogOpen(false); resetForm();
-      toast.success('Funcionário atualizado');
     },
-    onError: (err: any) => toast.error(err.message),
+    onError: (err: Error) => {
+      qc.invalidateQueries({ queryKey: ['profiles'] });
+      toast.error(err.message);
+    },
   });
 
   const toggleAtivoMutation = useMutation({
@@ -117,11 +107,13 @@ export default function AdminEmployees() {
       qc.invalidateQueries({ queryKey: ['profiles'] });
       toast.success('Status atualizado');
     },
-    onError: (err: any) => toast.error(err.message),
+    onError: (err: Error) => toast.error(err.message),
   });
 
-  const handleEdit = (f: any) => {
+  const handleEdit = (f: (typeof funcionarios)[number]) => {
     setEditingId(f.id);
+    setEditingTemAcesso(!!f.email);
+    setSenha('');
     setNome(f.nome);
     setEmail('');
     setCpf(f.cpf || '');
@@ -153,16 +145,28 @@ export default function AdminEmployees() {
           </DialogTrigger>
           <DialogContent className="max-h-[90vh] overflow-y-auto">
             <DialogHeader><DialogTitle>{editingId ? 'Editar Funcionário' : 'Novo Funcionário'}</DialogTitle></DialogHeader>
-            <form className="space-y-3" onSubmit={e => { e.preventDefault(); editingId ? updateMutation.mutate() : createMutation.mutate(); }}>
+            <form className="space-y-3" onSubmit={e => { e.preventDefault(); if (editingId) updateMutation.mutate(); else createMutation.mutate(); }}>
               <Input placeholder="Nome completo" value={nome} onChange={e => setNome(e.target.value)} className="h-11" required />
-              <Input placeholder="Usuário (login)" value={usuario} onChange={e => setUsuario(e.target.value)} className="h-11" />
-              {!editingId && (
-                <>
-                  <Input placeholder="E-mail (necessário para ter acesso ao app)" type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-11" />
-                  {email && (
-                    <Input placeholder="Senha inicial (mín. 6 caracteres)" type="text" autoComplete="off" minLength={6} required value={senha} onChange={e => setSenha(e.target.value)} className="h-11" />
-                  )}
-                </>
+              {!editingId ? (
+                <fieldset className="rounded-lg border border-border p-3 space-y-2">
+                  <legend className="px-1 text-xs font-semibold text-muted-foreground">Acesso ao app (opcional)</legend>
+                  <Input placeholder="Usuário de login (ex: joao.silva)" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                    value={usuario} onChange={e => setUsuario(e.target.value)} className="h-11" />
+                  <Input placeholder="Senha inicial (mín. 6 caracteres)" type="text" autoComplete="off" minLength={6}
+                    value={senha} onChange={e => setSenha(e.target.value)} className="h-11" />
+                  <Input placeholder="E-mail (opcional)" type="email" value={email} onChange={e => setEmail(e.target.value)} className="h-11" />
+                  <p className="text-xs text-muted-foreground">Deixe a senha em branco para cadastrar só para escala e folha, sem acesso ao app.</p>
+                </fieldset>
+              ) : editingTemAcesso ? (
+                <fieldset className="rounded-lg border border-border p-3 space-y-2">
+                  <legend className="px-1 text-xs font-semibold text-muted-foreground">Acesso ao app</legend>
+                  <Input placeholder="Usuário de login" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                    value={usuario} onChange={e => setUsuario(e.target.value)} className="h-11" />
+                  <Input placeholder="Nova senha (deixe em branco para manter)" type="text" autoComplete="off" minLength={6}
+                    value={senha} onChange={e => setSenha(e.target.value)} className="h-11" />
+                </fieldset>
+              ) : (
+                <p className="text-xs text-muted-foreground">Este funcionário não tem acesso ao app.</p>
               )}
               <Input placeholder="CPF" value={cpf} onChange={e => setCpf(e.target.value)} className="h-11" />
               <Input placeholder="Telefone" value={telefone} onChange={e => setTelefone(e.target.value)} className="h-11" />
@@ -197,12 +201,15 @@ export default function AdminEmployees() {
             <tbody>
               {filtered.map(f => (
                 <tr key={f.id} className="border-b border-border last:border-0 hover:bg-muted/30 transition-colors">
-                  <td className="px-4 py-3 font-medium text-foreground">{f.nome}</td>
+                  <td className="px-4 py-3 font-medium text-foreground">
+                    {f.nome}
+                    <span className="block text-xs font-normal text-muted-foreground">{f.usuario ? `login: ${f.usuario}` : 'sem acesso ao app'}</span>
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground hidden sm:table-cell">{f.cpf || '—'}</td>
                   <td className="px-4 py-3 text-muted-foreground hidden md:table-cell">{f.telefone || '—'}</td>
                   <td className="px-4 py-3 text-foreground">{f.funcao || '—'}</td>
-                  <td className="px-4 py-3 text-right text-foreground hidden lg:table-cell">{formatBRL(Number((f as any).valor_diaria) || 0)}</td>
-                  <td className="px-4 py-3 text-right text-foreground hidden lg:table-cell">{formatBRL(Number((f as any).salario_mensal) || 0)}</td>
+                  <td className="px-4 py-3 text-right text-foreground hidden lg:table-cell">{formatBRL(Number(f.valor_diaria) || 0)}</td>
+                  <td className="px-4 py-3 text-right text-foreground hidden lg:table-cell">{formatBRL(Number(f.salario_mensal) || 0)}</td>
                   <td className="px-4 py-3 text-center">
                     <button onClick={() => toggleAtivoMutation.mutate({ id: f.id, ativo: f.ativo })} className="cursor-pointer">
                       {f.ativo ? (
@@ -214,7 +221,7 @@ export default function AdminEmployees() {
                   </td>
                   <td className="px-4 py-3 text-center">
                     <div className="flex justify-center gap-1">
-                      <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => handleEdit(f)}>
+                      <Button variant="ghost" size="icon" className="h-8 w-8" aria-label={`Editar ${f.nome}`} onClick={() => handleEdit(f)}>
                         <Pencil size={14} />
                       </Button>
                     </div>

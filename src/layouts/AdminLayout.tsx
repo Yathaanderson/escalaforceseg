@@ -2,9 +2,10 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { 
   LayoutDashboard, Users, MapPin, Clock, CalendarDays, 
-  Megaphone, FileText, LogOut, Shield, Menu, X, DollarSign, BarChart3
+  Megaphone, FileText, LogOut, Shield, Menu, X, DollarSign, BarChart3, KeyRound
 } from 'lucide-react';
 import { useState } from 'react';
+import ChangePasswordDialog from '@/components/ChangePasswordDialog';
 
 const navItems = [
   { to: '/admin', icon: LayoutDashboard, label: 'Dashboard' },
@@ -67,7 +68,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="p-3 border-t border-sidebar-border">
+        <div className="p-3 border-t border-sidebar-border space-y-1">
+          <ChangePasswordDialog trigger={
+            <button className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground w-full transition-colors">
+              <KeyRound size={20} />
+              Trocar senha
+            </button>
+          } />
           <button
             onClick={logout}
             className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground w-full transition-colors"
