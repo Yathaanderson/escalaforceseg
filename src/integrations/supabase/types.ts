@@ -291,6 +291,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_login_email: {
+        Args: { _usuario: string }
+        Returns: string
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]

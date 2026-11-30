@@ -1,16 +1,17 @@
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
-import { MapPin, Clock, CheckCircle2, LogIn, LogOut, ChevronRight, Megaphone } from 'lucide-react';
+import { MapPin, Clock, CheckCircle2, LogIn, LogOut, ChevronRight, Megaphone, KeyRound } from 'lucide-react';
+import ChangePasswordDialog from '@/components/ChangePasswordDialog';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { formatDate, formatDateLong, formatTime, statusLabels, statusColors } from '@/lib/formatters';
+import { formatDate, formatDateLong, formatTime, statusLabels, statusColors, todayISO } from '@/lib/formatters';
 import { toast } from 'sonner';
 
 export default function EmployeeDashboard() {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
 
   const { data: escalaHoje } = useQuery({
     queryKey: ['escala-hoje', user?.id, today],
@@ -20,6 +21,8 @@ export default function EmployeeDashboard() {
         .select('*, postos(nome_cliente, endereco), turnos(nome, hora_inicio, hora_fim)')
         .eq('funcionario_id', user!.id)
         .eq('data', today)
+        .order('created_at')
+        .limit(1)
         .maybeSingle();
       return data;
     },
@@ -86,9 +89,16 @@ export default function EmployeeDashboard() {
           <h1 className="text-xl font-bold text-foreground">{user?.nome}</h1>
           <p className="text-sm text-muted-foreground">{formatDateLong(today)}</p>
         </div>
-        <button onClick={logout} className="p-2 rounded-xl hover:bg-muted transition-colors" title="Sair">
-          <LogOut size={22} className="text-muted-foreground" />
-        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <ChangePasswordDialog trigger={
+            <button className="p-2 rounded-xl hover:bg-muted transition-colors" title="Trocar senha" aria-label="Trocar senha">
+              <KeyRound size={22} className="text-muted-foreground" />
+            </button>
+          } />
+          <button onClick={logout} className="p-2 rounded-xl hover:bg-muted transition-colors" title="Sair" aria-label="Sair">
+            <LogOut size={22} className="text-muted-foreground" />
+          </button>
+        </div>
       </div>
 
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>

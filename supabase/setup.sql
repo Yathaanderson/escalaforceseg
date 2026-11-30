@@ -17,7 +17,8 @@ CREATE TYPE public.folga_status AS ENUM ('pendente', 'aprovado', 'rejeitado');
 
 -- Profiles table
 CREATE TABLE public.profiles (
-  id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  -- sem FK para auth.users: permite funcionário sem conta de acesso
+  id UUID PRIMARY KEY,
   nome TEXT NOT NULL,
   cpf TEXT,
   telefone TEXT,
@@ -84,6 +85,9 @@ CREATE TABLE public.checkins (
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now()
 );
 
+-- Um check-in e um check-out por plantão
+CREATE UNIQUE INDEX checkins_escala_tipo_unique ON public.checkins (escala_id, tipo);
+
 -- Pedidos de folga table
 CREATE TABLE public.pedidos_folga (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -127,6 +131,25 @@ AS $$
   )
 $$;
 
+REVOKE ALL ON FUNCTION public.has_role(UUID, app_role) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.has_role(UUID, app_role) TO authenticated;
+
+-- Login por "usuário": devolve só o e-mail, sem expor a tabela profiles
+CREATE OR REPLACE FUNCTION public.get_login_email(_usuario text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT email FROM public.profiles
+  WHERE lower(usuario) = lower(trim(_usuario)) AND ativo
+  LIMIT 1
+$$;
+
+REVOKE ALL ON FUNCTION public.get_login_email(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.get_login_email(text) TO anon, authenticated;
+
 -- Trigger: auto-create profile on signup
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER
@@ -140,6 +163,8 @@ BEGIN
   RETURN NEW;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 CREATE TRIGGER on_auth_user_created
 AFTER INSERT ON auth.users
@@ -163,17 +188,11 @@ FOR EACH ROW EXECUTE FUNCTION public.update_updated_at_column();
 -- ============================================================
 
 -- PROFILES
-CREATE POLICY "Anon can read profiles for login" ON public.profiles
-  FOR SELECT TO anon USING (true);
-
 CREATE POLICY "Users can view own profile" ON public.profiles
   FOR SELECT TO authenticated USING (id = auth.uid());
 
 CREATE POLICY "Admins can view all profiles" ON public.profiles
   FOR SELECT TO authenticated USING (public.has_role(auth.uid(), 'admin'));
-
-CREATE POLICY "Users can update own profile" ON public.profiles
-  FOR UPDATE TO authenticated USING (id = auth.uid());
 
 CREATE POLICY "Admins can update all profiles" ON public.profiles
   FOR UPDATE TO authenticated USING (public.has_role(auth.uid(), 'admin'));
@@ -248,3 +267,9 @@ CREATE POLICY "Authenticated users can read avisos" ON public.avisos
 
 CREATE POLICY "Admins can manage avisos" ON public.avisos
   FOR ALL TO authenticated USING (public.has_role(auth.uid(), 'admin'));
+
+-- Índices para as consultas mais comuns
+CREATE INDEX escalas_data_idx ON public.escalas (data);
+CREATE INDEX escalas_posto_idx ON public.escalas (posto_id);
+CREATE INDEX escalas_turno_idx ON public.escalas (turno_id);
+CREATE INDEX pedidos_folga_funcionario_idx ON public.pedidos_folga (funcionario_id);
