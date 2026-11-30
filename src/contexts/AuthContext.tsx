@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import { supabase } from '@/integrations/supabase/client';
-import type { User as SupabaseUser, Session } from '@supabase/supabase-js';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
 
 export type AppRole = 'admin' | 'funcionario';
 
@@ -19,23 +19,23 @@ interface AuthContextType {
   isAdmin: boolean;
 }
 
+export const CONNECTION_ERROR = 'Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.';
+
 const AuthContext = createContext<AuthContextType | null>(null);
 
 async function fetchAppUser(supaUser: SupabaseUser): Promise<AppUser | null> {
-  // Get profile
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('nome')
-    .eq('id', supaUser.id)
-    .single();
-
-  // Get role
-  const { data: roles } = await supabase
-    .from('user_roles')
-    .select('role')
-    .eq('user_id', supaUser.id);
+  const [{ data: profile }, { data: roles }] = await Promise.all([
+    supabase.from('profiles').select('nome, ativo').eq('id', supaUser.id).maybeSingle(),
+    supabase.from('user_roles').select('role').eq('user_id', supaUser.id),
+  ]);
 
   const role: AppRole = roles?.some(r => r.role === 'admin') ? 'admin' : 'funcionario';
+
+  // Funcionário desativado pelo admin não entra no sistema
+  if (role !== 'admin' && profile && profile.ativo === false) {
+    await supabase.auth.signOut();
+    return null;
+  }
 
   return {
     id: supaUser.id,
@@ -50,39 +50,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Set up auth listener FIRST
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      async (event, session) => {
-        if (session?.user) {
-          // Use setTimeout to avoid deadlock with Supabase auth
-          setTimeout(async () => {
-            const appUser = await fetchAppUser(session.user);
-            setUser(appUser);
-            setLoading(false);
-          }, 0);
-        } else {
-          setUser(null);
-          setLoading(false);
-        }
-      }
-    );
+    let active = true;
+    let loadedFor: string | null = null;
 
-    // THEN check existing session
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      if (session?.user) {
-        const appUser = await fetchAppUser(session.user);
-        setUser(appUser);
+    // onAuthStateChange dispara INITIAL_SESSION na carga, então cobre também a sessão salva
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const supaUser = session?.user;
+      if (!supaUser) {
+        loadedFor = null;
+        setUser(null);
+        setLoading(false);
+        return;
       }
-      setLoading(false);
+      // Renovação de token etc.: não precisa recarregar perfil
+      if (loadedFor === supaUser.id) return;
+      loadedFor = supaUser.id;
+      // setTimeout evita deadlock ao chamar o Supabase de dentro do callback de auth
+      setTimeout(async () => {
+        try {
+          const appUser = await fetchAppUser(supaUser);
+          if (active) setUser(appUser);
+        } catch {
+          loadedFor = null;
+          if (active) setUser(null);
+        } finally {
+          if (active) setLoading(false);
+        }
+      }, 0);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const login = async (email: string, password: string): Promise<string | null> => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return error.message;
-    return null;
+    if (!error) return null;
+    if (error.name === 'AuthRetryableFetchError' || /fetch|network/i.test(error.message)) return CONNECTION_ERROR;
+    return 'Usuário ou senha incorretos';
   };
 
   const logout = async () => {

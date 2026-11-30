@@ -3,11 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { MapPin, Clock } from 'lucide-react';
 import { motion } from 'framer-motion';
-import { formatDate, formatTime, statusLabels, statusColors } from '@/lib/formatters';
+import { formatDate, formatTime, statusLabels, statusColors, todayISO } from '@/lib/formatters';
 
 export default function EmployeeSchedule() {
   const { user } = useAuth();
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
 
   const { data: escalas = [] } = useQuery({
     queryKey: ['minhas-escalas', user?.id],

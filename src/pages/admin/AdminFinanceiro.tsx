@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { todayISO } from '@/lib/formatters';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { DollarSign, Users, TrendingUp, TrendingDown, Building2 } from 'lucide-react';
@@ -33,8 +34,8 @@ export default function AdminFinanceiro() {
   const { data: escalasCount = 0 } = useQuery({
     queryKey: ['escalas-count-month', now.getMonth()],
     queryFn: async () => {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-      const end = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+      const start = todayISO(new Date(now.getFullYear(), now.getMonth(), 1));
+      const end = todayISO(new Date(now.getFullYear(), now.getMonth() + 1, 0));
       const { count, error } = await supabase.from('escalas').select('*', { count: 'exact', head: true })
         .gte('data', start).lte('data', end);
       if (error) throw error;
@@ -55,7 +56,7 @@ export default function AdminFinanceiro() {
   return (
     <div className="space-y-6">
       {/* Summary cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <Card>
           <CardContent className="p-4 flex items-center gap-3">
             <div className="p-2.5 rounded-lg bg-primary/10">
